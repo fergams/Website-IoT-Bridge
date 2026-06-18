@@ -2,6 +2,8 @@
 import {
   createNotificationEvent,
   deleteNotificationEvent,
+  updateNotificationEvent,
+  getNotificationEventById,
   getOrganizationsList,
   getDevices,
   getNotificationEvents,
@@ -20,6 +22,17 @@ const user = computed(() => {
   const u = localStorage.getItem('iot_bridge_user')
   return u ? JSON.parse(u) : { id: 'guest', name: 'Pengguna', email: '' }
 })
+
+const canManageEvents = computed(() => {
+  const role = user.value?.role || ''
+
+  return [
+    'Admin System',
+    'Admin Organisasi',
+    'Operator'
+  ].includes(role)
+})
+
 const notifSeenKey = computed(() => `iot_bridge_notif_seen_${user.value.id || 'guest'}`)
 const notifReadKey = computed(() => `iot_bridge_notif_read_${user.value.id || 'guest'}`)
 
@@ -37,11 +50,15 @@ const seenEventIds = new Set()
 
 const activeTab = ref('events') // 'events' or 'messages'
 const showAddModal = ref(false)
+const showEditModal = ref(false)
+const editingEventId = ref(null)
 const newEvent = ref({
-  title: '',
+  subject: '',
+  message: '',
   pin: '',
-  condition: '>',
-  value: 0,
+  comparison_type: '>',
+  threshold_value: '',
+  is_active: true,
 })
 
 
@@ -54,11 +71,63 @@ function mapDevice(d) {
 
 function mapEvent(e) {
   return {
-    id: e?.id || e?.notification_event_id || e?.notificationEventId || e?._id,
-    title: e?.title || e?.subject || e?.type || 'Notifikasi',
-    message: e?.message || e?.detail || e?.description || '-',
-    time: e?.time || e?.created_at || e?.createdAt || '',
+    id:
+      e?.id ||
+      e?.notification_event_id ||
+      e?.notificationEventId ||
+      e?._id,
+
+    title:
+      e?.title ||
+      e?.subject ||
+      e?.type ||
+      'Notifikasi',
+
+    message:
+      e?.message ||
+      e?.detail ||
+      e?.description ||
+      '-',
+
+    time: formatDateTime(
+      e?.time ||
+      e?.created_at ||
+      e?.createdAt
+    ),
+
+    pin:
+      e?.pin ||
+      e?.sensor_pin ||
+      '-',
+
+    comparison_type:
+      e?.comparison_type ||
+      '-',
+
+    threshold_value:
+      e?.threshold_value ||
+      '-',
+
+    is_active:
+      e?.is_active ?? false,
   }
+}
+
+function formatDateTime(dateString) {
+  if (!dateString) return '-'
+
+  const date = new Date(dateString)
+
+  return date.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+
+    hour: '2-digit',
+    minute: '2-digit',
+
+    timeZone: 'Asia/Jakarta',
+  })
 }
 
 async function loadDevices() {
@@ -134,43 +203,221 @@ async function loadEvents() {
 }
 
 async function addEvent() {
-  if (!newEvent.value.title || !newEvent.value.pin) return
+  if (
+    !newEvent.value.pin ||
+    !newEvent.value.subject
+  ) {
+    error.value = 'PIN dan Subject wajib diisi.'
+    return
+  }
+
   if (!selectedDevice.value) {
     error.value = 'Perangkat belum dipilih.'
     return
   }
-  
-  const selectedDev = devices.value.find(d => d.id === selectedDevice.value)
+
+  const selectedDev = devices.value.find(
+    d => d.id === selectedDevice.value
+  )
+
   const targetOrgId = selectedDev?.orgId
-  
+
   if (!targetOrgId) {
     error.value = 'Organisasi perangkat tidak ditemukan.'
     return
   }
-  
-  try {
-    await createNotificationEvent(targetOrgId, selectedDevice.value, {
 
-      title: newEvent.value.title,
-      pin: newEvent.value.pin,
-      condition: newEvent.value.condition,
-      value: parseFloat(newEvent.value.value),
-    })
-    newEvent.value = { title: '', pin: '', condition: '>', value: 0 }
+  try {
+    await createNotificationEvent(
+      targetOrgId,
+      selectedDevice.value,
+      {
+  pin: newEvent.value.pin,
+
+  subject: newEvent.value.subject,
+
+  message:
+    newEvent.value.message ||
+    'Notifikasi perangkat',
+
+  comparison_type:
+    newEvent.value.comparison_type,
+
+  threshold_value: String(
+    newEvent.value.threshold_value
+  ),
+
+  is_active:
+    newEvent.value.is_active,
+}
+    )
+
+    newEvent.value = {
+      pin: '',
+      subject: '',
+      message: '',
+      comparison_type: '>',
+      threshold_value: '',
+      is_active: true,
+    }
+
     showAddModal.value = false
+
     await loadEvents()
   } catch (err) {
-    error.value = err?.message || 'Gagal menambahkan event.'
+    console.log(err.response?.data)
+
+    error.value =
+      err?.response?.data?.message ||
+      err?.message ||
+      'Gagal menambahkan event.'
+  }
+}
+
+async function openEditModal(eventItem) {
+  if (!canManageEvents.value) return
+  try {
+    const selectedDev = devices.value.find(
+      d => d.id === selectedDevice.value
+    )
+
+    const targetOrgId = selectedDev?.orgId
+
+    if (!targetOrgId) {
+      error.value =
+        'Organisasi perangkat tidak ditemukan.'
+      return
+    }
+
+    const detail =
+      await getNotificationEventById(
+        targetOrgId,
+        selectedDevice.value,
+        eventItem.id
+      )
+
+    const data = detail?.data || detail
+
+    editingEventId.value = eventItem.id
+
+    newEvent.value = {
+      pin: data?.pin || '',
+      subject: data?.subject || '',
+      message: data?.message || '',
+      comparison_type:
+        data?.comparison_type || '>',
+
+      threshold_value:
+        data?.threshold_value || '',
+
+      is_active:
+        data?.is_active ?? true,
+    }
+
+    showEditModal.value = true
+
+  } catch (err) {
+    console.log(err)
+
+    error.value =
+      err?.message ||
+      'Gagal memuat detail event.'
+  }
+}
+
+async function updateEvent() {
+  if (!canManageEvents.value) return
+  try {
+    const selectedDev = devices.value.find(
+      d => d.id === selectedDevice.value
+    )
+
+    const targetOrgId = selectedDev?.orgId
+
+    if (!targetOrgId) {
+      error.value =
+        'Organisasi perangkat tidak ditemukan.'
+      return
+    }
+
+    await updateNotificationEvent(
+      targetOrgId,
+      selectedDevice.value,
+      editingEventId.value,
+      {
+        pin: newEvent.value.pin,
+
+        subject: newEvent.value.subject,
+
+        message:
+          newEvent.value.message,
+
+        comparison_type:
+          newEvent.value.comparison_type,
+
+        threshold_value: String(
+          newEvent.value.threshold_value
+        ),
+
+        is_active:
+          newEvent.value.is_active,
+      }
+    )
+
+    showEditModal.value = false
+
+    await loadEvents()
+
+    alert('Event berhasil diperbarui.')
+
+  } catch (err) {
+    console.log(err)
+
+    error.value =
+      err?.response?.data?.message ||
+      err?.message ||
+      'Gagal update event.'
   }
 }
 
 async function handleDeleteEvent(eventId) {
-  if (!confirm('Apakah Anda yakin ingin menghapus event ini?')) return
+
+  if (
+    !confirm(
+      'Apakah Anda yakin ingin menghapus event ini?'
+    )
+  ) return
+
   try {
-    await deleteNotificationEvent(orgId.value, selectedDevice.value, eventId)
+    const selectedDev = devices.value.find(
+      d => d.id === selectedDevice.value
+    )
+
+    const targetOrgId = selectedDev?.orgId
+
+    if (!targetOrgId) {
+      error.value =
+        'Organisasi perangkat tidak ditemukan.'
+      return
+    }
+
+    await deleteNotificationEvent(
+      targetOrgId,
+      selectedDevice.value,
+      eventId
+    )
+
     await loadEvents()
+
+    alert('Event berhasil dihapus.')
+
   } catch (err) {
-    error.value = err?.message || 'Gagal menghapus event.'
+
+    console.log(err)
+
+    error.value =
+      err?.message ||
+      'Gagal menghapus event.'
   }
 }
 
@@ -213,6 +460,7 @@ async function loadGlobalNotifications() {
 
 async function handleDeleteGlobalNotif(id) {
   if (!confirm('Hapus notifikasi ini?')) return
+  
   try {
     await deleteNotificationById(id)
     await loadGlobalNotifications()
@@ -381,7 +629,7 @@ async function handleRejectInvite(notif) {
               </svg>
             </div>
           </div>
-          <button v-if="selectedDevice" class="btn-accent" @click="showAddModal = true">
+          <button v-if="selectedDevice && canManageEvents" class="btn-accent" @click="showAddModal = true">
             Tambah Event
           </button>
         </div>
@@ -393,11 +641,64 @@ async function handleRejectInvite(notif) {
         <div v-else class="notif-list">
           <div v-for="n in notifications" :key="n.id" class="notif-item">
             <div class="notif-content">
-              <div class="notif-title">{{ n.title }}</div>
-              <div class="notif-message">{{ n.message }}</div>
-              <div class="notif-time">{{ n.time }}</div>
-            </div>
-            <button class="delete-btn" @click="handleDeleteEvent(n.id)" title="Hapus Event">
+
+  <div class="notif-title">
+    {{ n.title }}
+  </div>
+
+  <div class="notif-message">
+    {{ n.message }}
+  </div>
+
+  <div class="notif-detail">
+    <strong>PIN: </strong>
+    {{ n.pin }}
+  </div>
+
+  <div class="notif-detail">
+    <strong>Kondisi: </strong>
+
+    {{ n.comparison_type }}
+    {{ n.threshold_value }}
+  </div>
+
+  <div class="notif-detail">
+    <strong>Status: </strong>
+
+    <span
+      :class="
+        n.is_active
+          ? 'status-active'
+          : 'status-inactive'
+      "
+    >
+      {{
+        n.is_active
+          ? 'Aktif'
+          : 'Nonaktif'
+      }}
+    </span>
+  </div>
+
+  <div class="notif-time">
+    {{ n.time }}
+  </div>
+
+</div>
+<button
+  v-if="canManageEvents"
+  class="edit-btn"
+  @click="openEditModal(n)"
+  title="Edit Event"
+>
+  ✏️
+</button>
+<button
+  v-if="canManageEvents"
+  class="delete-btn"
+  @click="handleDeleteEvent(n.id)"
+  title="Hapus Event"
+>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="3 6 5 6 21 6"/>
                 <path d="M19 6l-1 14H6L5 6"/>
@@ -413,7 +714,7 @@ async function handleRejectInvite(notif) {
           <div v-if="showAddModal" class="modal-overlay" @click.self="showAddModal = false">
             <div class="modal-box">
               <div class="modal-head">
-                <h3>Tambah Notification Event</h3>
+                <h3>Tambah Notifikasi Event</h3>
                 <button class="modal-close-x" @click="showAddModal = false">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -422,25 +723,40 @@ async function handleRejectInvite(notif) {
               </div>
               <form @submit.prevent="addEvent" class="modal-form">
                 <div class="form-group">
-                  <label class="form-label">Judul Notifikasi</label>
-                  <input v-model="newEvent.title" type="text" class="form-input" placeholder="Suhu Tinggi" required/>
+                  <label class="form-label">PIN</label>
+                  <input v-model="newEvent.pin" type="text" class="form-input" placeholder="Contoh :V1" required/>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Pin Sensor</label>
-                  <input v-model="newEvent.pin" type="text" class="form-input" placeholder="V1" required/>
+                  <label class="form-label">Subject</label>
+                  <input v-model="newEvent.subject" type="text" class="form-input" placeholder="Judul Notifikasi" required/>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Kondisi</label>
-                  <select v-model="newEvent.condition" class="form-input">
+                  <label class="form-label">Pesan (Opsional)</label>
+                  <input v-model="newEvent.message" type="text" class="form-input" placeholder="Isi Pesan"/>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Tipe Perbandingan</label>
+                  <select v-model="newEvent.comparison_type" class="form-input">
                     <option value=">"> Lebih dari (&gt;) </option>
                     <option value="<"> Kurang dari (&lt;) </option>
                     <option value="="> Sama dengan (=) </option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Nilai Trigger</label>
-                  <input v-model="newEvent.value" type="number" step="any" class="form-input" required/>
+                  <label class="form-label">Nilai Ambang (thresholdValue)</label>
+                  <input v-model="newEvent.threshold_value" type="number" step="any" class="form-input" placeholder="0" required/>
                 </div>
+                <div class="form-group">
+                <label class="form-label">Status</label>
+                <select
+                v-model="newEvent.is_active"
+                class="form-input"
+                >
+                <option :value="true">Aktif</option>
+                <option :value="false">Nonaktif</option>
+                </select>
+                </div>
+
                 <div class="modal-actions">
                   <button type="button" class="btn-outline" @click="showAddModal = false">Batal</button>
                   <button type="submit" class="btn-primary">Tambah</button>
@@ -449,6 +765,139 @@ async function handleRejectInvite(notif) {
             </div>
           </div>
         </Transition>
+        <Transition name="modal">
+  <div
+              v-if="showEditModal"
+    class="modal-overlay"
+    @click.self="showEditModal = false"
+  >
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Edit Notifikasi Event</h3>
+
+        <button
+          type="button"
+          class="modal-close-x"
+          @click="showEditModal = false"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+          >
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <form
+        @submit.prevent="updateEvent"
+        class="modal-form"
+      >
+        <div class="form-group">
+          <label class="form-label">PIN</label>
+
+          <input
+            v-model="newEvent.pin"
+            type="text"
+            class="form-input"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Subject</label>
+
+          <input
+            v-model="newEvent.subject"
+            type="text"
+            class="form-input"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Pesan</label>
+
+          <input
+            v-model="newEvent.message"
+            type="text"
+            class="form-input"
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">
+            Tipe Perbandingan
+          </label>
+
+          <select
+            v-model="newEvent.comparison_type"
+            class="form-input"
+          >
+            <option value=">">></option>
+            <option value="<"><</option>
+            <option value="=">=</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">
+            Nilai Ambang
+          </label>
+
+          <input
+            v-model="newEvent.threshold_value"
+            type="number"
+            step="any"
+            class="form-input"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">
+            Status
+          </label>
+
+          <select
+            v-model="newEvent.is_active"
+            class="form-input"
+          >
+            <option :value="true">
+              Aktif
+            </option>
+
+            <option :value="false">
+              Nonaktif
+            </option>
+          </select>
+        </div>
+
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="btn-outline"
+            @click="showEditModal = false"
+          >
+            Batal
+          </button>
+
+          <button
+            type="submit"
+            class="btn-primary"
+          >
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</Transition>
       </div>
 
       <!-- Tab 2: Pesan Masuk -->
@@ -684,6 +1133,21 @@ async function handleRejectInvite(notif) {
 .notif-time { font-size: 12px; color: var(--color-text-light); }
 .notif-content.is-read .notif-title { font-weight: 500; color: var(--color-text-muted); }
 
+.notif-detail {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.status-active {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.status-inactive {
+  color: #dc2626;
+  font-weight: 700;
+}
+
 .btn-accent {
   padding: 12px 20px;
   background: var(--color-primary);
@@ -722,7 +1186,7 @@ async function handleRejectInvite(notif) {
 }
 .modal-box {
   background: white; border-radius: var(--radius-lg);
-  padding: 28px; max-width: 440px; width: 100%; position: relative;
+  padding: 20px; max-width: 500px; width: 100%; position: relative;
   box-shadow: var(--shadow-lg);
 }
 .modal-head {
@@ -754,4 +1218,3 @@ async function handleRejectInvite(notif) {
 .modal-enter-from, .modal-leave-to { opacity: 0; }
 .modal-enter-from .modal-box, .modal-leave-to .modal-box { transform: scale(0.92); }
 </style>
-

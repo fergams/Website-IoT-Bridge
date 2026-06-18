@@ -43,8 +43,7 @@ const searchResults = ref([]) // Hasil pencarian global
 const searching = ref(false)
 const showAddMemberModal = ref(false)
 const newMember = ref({
-  name: '',
-  email: '',
+  username: '',
   password: '',
 })
 
@@ -476,8 +475,7 @@ onMounted(loadOrganization)
               <h3>Tambah Anggota Lokal</h3>
             </div>
             <form class="modal-form" @submit.prevent="handleAddLocalMember">
-              <input v-model="newMember.name" class="form-input" type="text" placeholder="Nama Lengkap" required />
-              <input v-model="newMember.email" class="form-input" type="email" placeholder="Email" required />
+              <input v-model="newMember.username" class="form-input" type="text" placeholder="Nama Lengkap" required />
               <input v-model="newMember.password" class="form-input" type="password" placeholder="Password" required />
               <div class="modal-actions">
                 <button type="button" class="btn-text" @click="showAddMemberModal = false">Tutup</button>

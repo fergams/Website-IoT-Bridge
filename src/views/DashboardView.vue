@@ -109,19 +109,7 @@ onMounted(async () => {
         >
           <h3 class="pool-name">{{ pool.name }}</h3>
           <div class="pool-icon">
-            <svg viewBox="0 0 120 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <!-- Fish body -->
-              <ellipse cx="55" cy="50" rx="30" ry="22" fill="white" opacity="0.9"/>
-              <!-- Tail -->
-              <path d="M25 50 L5 30 L5 70 Z" fill="white" opacity="0.9"/>
-              <!-- Eye -->
-              <circle cx="75" cy="45" r="7" fill="white"/>
-              <circle cx="75" cy="45" r="3.5" fill="#1e3a5f"/>
-              <!-- Fin top -->
-              <path d="M45 28 Q55 10 70 28" fill="white" opacity="0.8"/>
-              <!-- Fin bottom -->
-              <path d="M45 72 Q55 88 65 72" fill="white" opacity="0.6"/>
-            </svg>
+           <img src="@/assets/ikon-iot.png" alt="IoT Icon" class="iot-icon" />
           </div>
         </div>
       </div>
@@ -218,6 +206,12 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.iot-icon {
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
 }
 .pool-icon svg {
   width: 100%;

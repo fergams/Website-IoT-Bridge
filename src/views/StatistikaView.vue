@@ -313,11 +313,11 @@ onMounted(loadDevicesAndPins)
       <div class="date-row">
         <div class="date-field">
           <label class="field-label">Dari Tanggal &amp; Jam</label>
-          <input v-model="fromDate" type="datetime-local" class="field-input" />
+          <input v-model="fromDate" type="datetime-local" step="1" class="field-input" />
         </div>
         <div class="date-field">
           <label class="field-label">Sampai Tanggal &amp; Jam</label>
-          <input v-model="toDate" type="datetime-local" class="field-input" />
+          <input v-model="toDate" type="datetime-local" step="1" class="field-input" />
         </div>
       </div>
 
